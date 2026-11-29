@@ -145,30 +145,38 @@ clearListButton.onclick = () => {
   save();
 };
 const assoc=["","<6","6–12","13–24","25–50","51–100","101–200","201–400",">400"];
+const fruitFoodLabel = "Bär och frukt för djur";
 function floweringSourceHtml(id) {
   const source = floweringSources[id];
   return source ? '<small class="flowering-source">Blomning: <a href="'+esc(source.url)+'" target="_blank" rel="noopener">'+esc(source.label)+'</a></small>' : '';
 }
 function scoreEntry(row) {
   const today = new Date().toLocaleDateString("sv-SE", {timeZone:"Europe/Stockholm"});
-    const plant = match(row.name);
-    const id = plant?.["Dyntaxa ID number"];
-    const record = PlantDataView.getSpecies(traits, id, plant?.["Scientific name"]);
-    const euRecord = eu?.get(id) || euNames.get(norm(row.name));
-    const nationalRecord = national?.taxa[id];
-    return {
-      key:id || (euRecord ? "eu:" + euRecord["Vetenskapligt namn"] : "name:" + norm(row.name)),
-      name:plant?.["Svenskt namn"] || row.name,
-      associated:plant?.["Biodiversity relevance"],
-      redlistCategory:plannerRedlist?.taxa?.[id]?.category,
-      nectar:record?.values.nectar_production ?? plant?.["Nectar production"],
-      imputed:record?.imputed.includes("nectar_production"),
-      risk:risks?.get(id),
-      national:Boolean(nationalRecord),
-      eu:Boolean(euRecord && (!euRecord["Gäller från"] || euRecord["Gäller från"] <= today)),
-      futureEU:Boolean(euRecord?.["Gäller från"] > today),
-      exception:Boolean(nationalRecord?.exception && nationalRecord.exception !== "none")
-    };
+  const plant = match(row.name);
+  const id = plant?.["Dyntaxa ID number"];
+  const record = PlantDataView.getSpecies(traits, id, plant?.["Scientific name"]);
+  const euRecord = eu?.get(id) || euNames.get(norm(row.name));
+  const nationalRecord = national?.taxa[id];
+  const catalogVector = plant?.["Seed disperser"]?.trim();
+  const nordicVector = record?.values.dispersal_vector?.trim();
+  // En underarts egen spridningsuppgift går före en som hämtats från huvudarten.
+  const directMatch = traits?.taxa?.[id] && !record?.inherited?.includes("dispersal_vector");
+  const useNordicVector = !plant?.nursery && nordicVector && (directMatch || !catalogVector);
+  return {
+    key:id || (euRecord ? "eu:" + euRecord["Vetenskapligt namn"] : "name:" + norm(row.name)),
+    name:plant?.["Svenskt namn"] || row.name,
+    associated:plant?.["Biodiversity relevance"],
+    redlistCategory:plannerRedlist?.taxa?.[id]?.category,
+    nectar:record?.values.nectar_production ?? plant?.["Nectar production"],
+    imputed:record?.imputed?.includes("nectar_production"),
+    dispersalVector:useNordicVector ? nordicVector : catalogVector,
+    dispersalImputed:Boolean(useNordicVector && record.imputed?.includes("dispersal_vector")),
+    risk:risks?.get(id),
+    national:Boolean(nationalRecord),
+    eu:Boolean(euRecord && (!euRecord["Gäller från"] || euRecord["Gäller från"] <= today)),
+    futureEU:Boolean(euRecord?.["Gäller från"] > today),
+    exception:Boolean(nationalRecord?.exception && nationalRecord.exception !== "none")
+  };
 }
 function renderListSummary() {
   const container = el("listSummary");
@@ -179,6 +187,7 @@ function renderListSummary() {
   const number = value => value.toLocaleString("sv-SE", {maximumFractionDigits:2});
   const signed = value => value === 0 ? "0" : value > 0 ? "+" + number(value) : number(value);
   const visual = PlantListScore.appearance(score.total);
+  const fruitFoodRule = `Spridningssättet ”Fåglar eller andra fruktätare” ger ${number(PlantListScore.dispersalWeights.Bird)} poäng per art.`;
   container.innerHTML = '<section class="list-summary" aria-labelledby="score-title"><div class="score-kicker"><span>Sammanställning</span></div><h2 id="score-title">Listans<br>poäng</h2><div class="score-heading"><strong class="score-total score-'+visual.state+'" style="--score-digits:'+signed(score.total).length+';--score-border:'+visual.border+';--score-background:'+visual.background+';--score-color:'+visual.color+'">'+signed(score.total)+'<span>poäng'+(score.missing || sourcesMissing ? ' · delunderlag' : '')+'</span></strong><div class="score-caption"><p><b>'+score.items.length+(score.items.length === 1 ? ' växtart' : ' växtarter')+'</b></p></div></div>'+
         `<div class="score-analysis">
       <h3>Poängfördelning</h3>
@@ -202,6 +211,11 @@ function renderListSummary() {
         </div>
 
         <div>
+          <span class="info-tooltip" tabindex="0" data-tooltip="${fruitFoodRule}">${fruitFoodLabel}</span>
+          <strong>+${number(score.fruitFood)}</strong>
+        </div>
+
+        <div>
           <span class="info-tooltip" tabindex="0"
                 data-tooltip="Poäng ges utifrån artens rödlistekategori, med fler poäng för mer hotade arter. Förutsätter att växtmaterialet har lämplig proveniens.">
             Rödlistning
@@ -222,14 +236,26 @@ function renderListSummary() {
     (score.listed ? '<p class="selection-warning"><strong>'+score.listed+' växtval är invasivlistade.</strong> Kontrollera regler och undantag i respektive kort även när summan är positiv.</p>' : '')+
     (sourcesMissing ? '<p class="selection-warning">Risk-, invasiv- eller rödlisteunderlag kunde inte laddas. Poängen är ofullständiga.</p>' : '')+
     '<details><summary>Så räknas poängen</summary><p class="score-coverage">'+score.excluded+' växtval ger inga pluspoäng på grund av invasivrisk eller listning. '+score.missing+' övriga växtval saknar minst en plusuppgift. '+score.imputed+' nektarvärden är modellskattade.</p>'+
-    '<p>Växtvals egen jämförelsemodell, version 3. Vikterna är valda för planering och har inte validerats som ett mått på faktisk biologisk mångfald. Summan påverkas av listans längd och datatäckning.</p>'+
+    '<p>Växtvals egen jämförelsemodell, version 4. Vikterna är valda för planering och har inte validerats som ett mått på faktisk biologisk mångfald. Summan påverkas av listans längd och datatäckning.</p>'+
     '<p>Biodiversitetsrelevans ger klass²: 1, 4, 9, 16, 25, 36, 49 eller 64 poäng för klass 1–8. Nektarproduktion ger klass²: 1, 4, 9, 16, 25, 36 eller 49 poäng för klass 1–7. Även nektarklass 1 (Ingen) ger 1 poäng i denna modell. Saknade värden bidrar inte till summan och redovisas som saknade.</p>'+
-    '<p>Rödlistning är en egen kategori: NA/DD/NE/EX ger 0, LC 1, NT 2, VU 4, EN 6 och CR/EW/RE 8 poäng. Kategorin hämtas från samma post i Rödlista 2025 som visas på artkortet. Saknad kategori ger 0 i summan och redovisas som saknad. Totalpoäng = biodiversitetsrelevans + nektarproduktion + rödlistning − invasivitetsavdrag.</p>'+
+    '<p>'+fruitFoodRule+' Uppgiften hämtas från NordicTraits eller från växtlistans spridningsuppgifter.</p>'+
+    '<p>Rödlistning är en egen kategori: LC/NA/DD/NE/EX ger 0, NT 2, VU 4, EN 6 och CR/EW/RE 8 poäng. Kategorin hämtas från samma post i Rödlista 2025 som visas på artkortet. Saknad kategori ger 0 i summan och redovisas som saknad. Totalpoäng = biodiversitetsrelevans + nektarproduktion + bär och frukt för djur + rödlistning − invasivitetsavdrag.</p>'+
     '<p>Avdrag per växt är NK 0, LO −2, PH −5, HI −10 och SE −15. Nationell listning ger −20 och gällande EU-listning −30. Endast det största avdraget används per växt. Listningsavdraget gäller även arter med villkorade undantag, vilka måste granskas i artkortet. Framtida EU-förbud visas i artkortet och börjar ge listningsavdrag från ikraftträdandet.</p>'+
     '<p>Riskklass LO–SE, svensk listning och EU-listning (även kommande) utesluter alla pluspoäng. NK utesluter inte pluspoäng. Uteslutna värden räknas inte som saknade eller modellskattade. Beräkningen använder full precision; visningen avrundas till två decimaler.</p><p>Utebliven riskklass ger inget riskklassavdrag. Sorter ärver inga pluspoäng från arten. Antal plantor och upprepad import av samma växt ökar inte poängen. Associerade organismer kan vara gemensamma för flera arter.</p>'+
-    '<div class="score-table-wrap"><table><thead><tr><th>Växt</th><th>Associerade</th><th>Nektar</th><th>Rödlistning</th><th>Avdrag</th><th>Summa</th></tr></thead><tbody>'+
-    score.items.map(item => '<tr><th scope="row">'+esc(item.name)+(item.futureEU?' · kommande EU-förbud':'')+'</th><td>'+(item.excluded ? 'Räknas inte' : item.associated === null ? 'Saknas' : '+'+number(item.associated))+'</td><td>'+(item.excluded ? 'Räknas inte' : item.nectar === null ? 'Saknas' : '+'+number(item.nectar)+(item.imputed?'*':''))+'</td><td>'+(item.excluded ? 'Räknas inte' : item.redlist === null ? 'Saknas' : esc(item.redlistCategory)+' · '+signed(item.redlist))+'</td><td>−'+item.penalty+'</td><td>'+signed(item.total)+'</td></tr>').join("")+
-    '</tbody></table></div><p>* Modellskattat nektarvärde.</p></details></section>';
+    '<div class="score-table-wrap"><table><thead><tr><th>Växt</th><th>Associerade</th><th>Nektar</th><th>'+fruitFoodLabel+'</th><th>Rödlistning</th><th>Avdrag</th><th>Summa</th></tr></thead><tbody>'+
+    score.items.map(item => {
+      function benefit(points, {prefix = "", imputed = false} = {}) {
+        if (item.excluded) return "Räknas inte";
+        if (points === null) return "Saknas";
+        return prefix + signed(points) + (imputed ? "*" : "");
+      }
+      return '<tr><th scope="row">'+esc(item.name)+(item.futureEU?' · kommande EU-förbud':'')+'</th>'+
+        '<td>'+benefit(item.associated)+'</td><td>'+benefit(item.nectar, {imputed:item.imputed})+'</td>'+
+        '<td>'+benefit(item.fruitFood, {imputed:item.dispersalImputed})+'</td>'+
+        '<td>'+benefit(item.redlist, {prefix:esc(item.redlistCategory)+' · '})+'</td>'+
+        '<td>'+signed(-item.penalty)+'</td><td>'+signed(item.total)+'</td></tr>';
+    }).join("")+
+    '</tbody></table></div><p>* Modellskattad uppgift från NordicTraits.</p></details></section>';
 }
 function renderCardScore(row) {
   if(!globalThis.PlantListScore)return '';
@@ -238,6 +264,7 @@ function renderCardScore(row) {
   const breakdown = [
     ['Nektarproduktion', item.nectar],
     ['Biodiversitetsrelevans', item.associated],
+    [fruitFoodLabel, item.fruitFood],
     ['Rödlistning', item.redlist],
     ['Invasivitetsavdrag', -item.penalty]
   ].filter(([, points]) => Number.isFinite(points) && points !== 0)

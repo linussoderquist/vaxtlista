@@ -1,12 +1,31 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {calculate} = require("../list-score.js");
+const {calculate, dispersalWeights} = require("../list-score.js");
 test("scores ordinal classes once per identity and keeps missing data explicit", () => {
-  const result=calculate([{key:"a",associated:8,nectar:7,redlistCategory:"LC"},{key:"a",associated:8,nectar:7,redlistCategory:"LC"},
+  const fruitingPlant = {key:"a", associated:8, nectar:7, redlistCategory:"LC", dispersalVector:"Bird"};
+  const result=calculate([fruitingPlant, {...fruitingPlant},
     {key:"b",associated:"",nectar:null},{key:"c",associated:0,nectar:8}]);
-  assert.equal(result.total,114);
+  assert.ok(dispersalWeights.Bird > 0);
+  assert.equal(result.fruitFood, dispersalWeights.Bird);
+  assert.equal(result.items[0].total, 113 + dispersalWeights.Bird);
+  assert.equal(result.total, result.items[0].total);
   assert.equal(result.items.length,3);
   assert.equal(result.missing,2);
+});
+test("other dispersal modes give zero fruit points; unknown modes have no value", () => {
+  const plant = {key:"a", associated:2, nectar:2, redlistCategory:"LC"};
+  for (const dispersalVector of ["Adh","Myr","AirD","AirP","AirW","Expl","Passive","Veg","Water"]) {
+    const score = calculate([{...plant, dispersalVector}]);
+    assert.equal(score.items[0].fruitFood, 0);
+    assert.equal(score.total, 8);
+    assert.equal(score.missing, 0);
+  }
+  for (const dispersalVector of [null, undefined, "", " ", "not Bird", "constructor"]) {
+    const score = calculate([{...plant, dispersalVector}]);
+    assert.equal(score.items[0].fruitFood, null);
+    assert.equal(score.total, 8);
+    assert.equal(score.missing, 1);
+  }
 });
 test("penalties increase with risk and use strongest listing without double counting",()=>{
   const results=["NK","LO","PH","HI","SE"].map(risk=>calculate([{key:"x",risk}]).total);
@@ -32,15 +51,16 @@ test("every valid class scores its square and invalid classes stay missing",()=>
 });
 test("every invasive category excludes all benefits and missing/imputed counts",()=>{
   for(const flags of [{risk:"LO"},{risk:"PH"},{risk:"HI"},{risk:"SE"},{national:true},{eu:true},{futureEU:true}]) {
-    for(const benefits of [{associated:8,nectar:7,imputed:true},{associated:null,nectar:null}]) {
+    for(const benefits of [{associated:8,nectar:7,imputed:true,dispersalVector:"Bird"},{associated:null,nectar:null}]) {
       const score=calculate([{key:"x",redlistCategory:"CR",...flags,...benefits}]);
       assert.equal(score.associated,0);assert.equal(score.nectar,0);
       assert.equal(score.redlist,0);
+      assert.equal(score.items[0].fruitFood,0);assert.equal(score.fruitFood,0);
       assert.equal(score.total,-score.penalty || 0);assert.equal(score.missing,0);assert.equal(score.imputed,0);
       assert.equal(score.excluded,1);
     }
   }
-  assert.equal(calculate([{key:"x",risk:"NK",associated:8,nectar:7,redlistCategory:"CR"}]).total,121);
+  assert.equal(calculate([{key:"x",risk:"NK",associated:8,nectar:7,redlistCategory:"CR",dispersalVector:"Bird"}]).total,121 + dispersalWeights.Bird);
 });
 test("square points aggregate and exact cancellation stays neutral",()=>{
   const score=calculate([{key:"a",associated:4,nectar:3},{key:"b",associated:5,nectar:4}]);
@@ -49,15 +69,15 @@ test("square points aggregate and exact cancellation stays neutral",()=>{
   assert.equal(zero.total,0);
 });
 test("redlist categories score separately and unknown is distinct from a known zero",()=>{
-  const weights={NA:0,DD:0,NE:0,EX:0,LC:1,NT:2,VU:4,EN:6,CR:8,EW:8,RE:8};
+  const weights={NA:0,DD:0,NE:0,EX:0,LC:0,NT:2,VU:4,EN:6,CR:8,EW:8,RE:8};
   for(const [redlistCategory,points] of Object.entries(weights)) {
-    const score=calculate([{key:'a',associated:1,nectar:1,redlistCategory}]);
+    const score=calculate([{key:'a',associated:1,nectar:1,redlistCategory,dispersalVector:'Myr'}]);
     assert.equal(score.redlist,points);
     assert.equal(score.total,2+points);
     assert.equal(score.missing,0);
   }
   for(const redlistCategory of [null,undefined,'','XX','constructor']) {
-    const score=calculate([{key:'a',associated:1,nectar:1,redlistCategory}]);
+    const score=calculate([{key:'a',associated:1,nectar:1,redlistCategory,dispersalVector:'Myr'}]);
     assert.equal(score.redlist,0);assert.equal(score.items[0].redlist,null);assert.equal(score.missing,1);
   }
 });

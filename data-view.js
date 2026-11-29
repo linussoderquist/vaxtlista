@@ -144,7 +144,13 @@
     if (!own && !parent) return null;
     const values = {...(parent?.values || {}), ...(own?.values || {})};
     const inherited = Object.keys(values).filter(key => (own?.values?.[key] === null || own?.values?.[key] === undefined || own?.values?.[key] === "") && parent?.values?.[key] != null);
-    return {name: match.species, ...(parent || {}), ...(own || {}), values, inherited};
+    const imputed = new Set(own?.imputed);
+    for (const key of inherited) {
+      values[key] = parent.values[key];
+      if (parent.imputed?.includes(key)) imputed.add(key);
+      else imputed.delete(key);
+    }
+    return {name: match.species, ...(parent || {}), ...(own || {}), values, imputed: [...imputed], inherited};
   }
 
   function formatValue(definition, value) {

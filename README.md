@@ -168,8 +168,14 @@ https://doi.org/10.1002/ecs2.3683
 
 ## Listans planeringspoäng
 
-Jämförelsemodellen v2 ger 0–7 poäng för biodiversitetsklass 1–8 och 0–6 för
-nektarklass 1–7. Avdragen är NK 0, LO 2, PH 5, HI 10, SE 15, nationell
+I poängmodell v4 ger biodiversitetsklass (1–8) och nektarklass (1–7) vardera
+klassens kvadrat i poäng. Rödlistningen ger 0–8 poäng. I kategorin
+**Bär och frukt för djur** får varje art med spridningssättet ”Fåglar eller
+andra fruktätare” en fast bonus. Vikten anges av `Bird` i `dispersalWeights`
+i `list-score.js`. Övriga kända spridningssätt ger 0.
+
+Riskklass LO–SE, nationell listning och EU-listning (även kommande) utesluter
+alla pluspoäng. Avdragen är NK 0, LO 2, PH 5, HI 10, SE 15, nationell
 listning 20 och gällande EU-listning 30. Största avdraget används per växt.
 Vikterna är redaktionella val för denna funktion och är inte ett validerat
 biodiversitetsindex. Listans längd och datatäckning påverkar summan.
@@ -177,7 +183,8 @@ biodiversitetsindex. Listans längd och datatäckning påverkar summan.
 Varje matchat taxon/sort räknas en gång. Omatchade EU-namn grupperas på
 EU-postens vetenskapliga namn. Andra omatchade namn grupperas efter trimning
 och gemener. Saknade plusvärden ingår inte och antalet berörda växtval anges.
-Imputerade nektarvärden markeras. Om en risk- eller invasivkälla inte laddas
+Modellskattade uppgifter om nektar och spridningssätt markeras i detaljtabellen.
+Om en risk- eller invasivkälla inte laddas
 visas resultatet som delunderlag. Nationella undantag avgörs inte automatiskt.
 Positiv totalsumma tar aldrig bort listningsvarningen.
 

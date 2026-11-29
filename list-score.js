@@ -1,8 +1,12 @@
-/* Transparent planning weights, version 3. These are editorial choices. */
+/* Transparent planning weights, version 4. These are editorial choices. */
 (function(root) {
   "use strict";
   const riskWeights = {NK:0, LO:2, PH:5, HI:10, SE:15};
-  const redlistWeights = {NA:0, DD:0, NE:0, EX:0, LC:1, NT:2, VU:4, EN:6, CR:8, EW:8, RE:8};
+  const redlistWeights = {NA:0, DD:0, NE:0, EX:0, LC:0, NT:2, VU:4, EN:6, CR:8, EW:8, RE:8};
+  const dispersalWeights = {
+    Bird: 4, // Bär och frukt som äts av fåglar eller andra fruktätare.
+    Adh: 0, AirD: 0, AirP: 0, AirW: 0, Expl: 0, Myr: 0, Passive: 0, Veg: 0, Water: 0
+  };
   function redlistPoints(category) {
     const code = String(category ?? '').trim().toUpperCase();
     return Object.hasOwn(redlistWeights, code) ? redlistWeights[code] : null;
@@ -30,17 +34,21 @@
       const associated = excluded ? 0 : ordinal(entry.associated, 8);
       const nectar = excluded ? 0 : ordinal(entry.nectar, 7);
       const redlist = excluded ? 0 : redlistPoints(entry.redlistCategory);
+      const vector = typeof entry.dispersalVector === "string" ? entry.dispersalVector.trim() : "";
+      const vectorPoints = Object.hasOwn(dispersalWeights, vector) ? dispersalWeights[vector] : null;
+      const fruitFood = excluded ? 0 : vectorPoints;
       const penalty = Math.max(risk, entry.national ? 20 : 0, entry.eu ? 30 : 0);
-      return {...entry, excluded, associated, nectar, redlist, penalty, total:(associated ?? 0) + (nectar ?? 0) + (redlist ?? 0) - penalty};
+      const total = (associated ?? 0) + (nectar ?? 0) + (redlist ?? 0) + (fruitFood ?? 0) - penalty;
+      return {...entry, excluded, associated, nectar, redlist, fruitFood, penalty, total};
     });
     const sum = field => items.reduce((total, item) => total + (item[field] ?? 0), 0);
-    const associated = sum("associated"), nectar = sum("nectar"), redlist = sum("redlist"), penalty = sum("penalty");
-    return {items, associated, nectar, redlist, penalty, total:associated + nectar + redlist - penalty,
-      missing:items.filter(item => !item.excluded && (item.associated === null || item.nectar === null || item.redlist === null)).length,
+    return {items, associated:sum("associated"), nectar:sum("nectar"), redlist:sum("redlist"),
+      fruitFood:sum("fruitFood"), penalty:sum("penalty"), total:sum("total"),
+      missing:items.filter(item => !item.excluded && [item.associated, item.nectar, item.redlist, item.fruitFood].includes(null)).length,
       excluded:items.filter(item => item.excluded).length,
       listed:items.filter(item => item.eu || item.national || item.futureEU).length,
       imputed:items.filter(item => !item.excluded && item.nectar !== null && item.imputed).length};
   }
-  root.PlantListScore = {calculate, riskWeights, redlistWeights, redlistPoints, ordinal, appearance};
+  root.PlantListScore = {calculate, riskWeights, redlistWeights, dispersalWeights, redlistPoints, ordinal, appearance};
   if (typeof module !== "undefined") module.exports = root.PlantListScore;
 })(globalThis);
