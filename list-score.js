@@ -4,7 +4,7 @@
   const riskWeights = {NK:0, LO:2, PH:5, HI:10, SE:15};
   const redlistWeights = {NA:0, DD:0, NE:0, EX:0, LC:0, NT:2, VU:4, EN:6, CR:8, EW:8, RE:8};
   const dispersalWeights = {
-    Bird: 4, // Bär och frukt som äts av fåglar eller andra fruktätare.
+    Bird: 8, // Bär och frukt som äts av fåglar eller andra fruktätare.
     Adh: 0, AirD: 0, AirP: 0, AirW: 0, Expl: 0, Myr: 0, Passive: 0, Veg: 0, Water: 0
   };
   function redlistPoints(category) {
