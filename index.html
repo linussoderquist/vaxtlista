@@ -346,8 +346,26 @@ input:focus-visible + .slider {
   </style>
 <link rel="stylesheet" href="planner.css"><link rel="stylesheet" href="affisch.css"></head>
 <body>
-  <nav class="masthead" aria-label="Verktyg"><a class="wordmark" href="#vaxtsok">Växtlista</a><a id="slink" href="#vaxtsok">Växtsök</a><a id="plink" href="#vaxtval">Växtval</a><a id="rlink" href="#artrapport">Artrapport</a></nav>
-  <main id="searchPage"><h1>Växtsök</h1>
+  <nav class="masthead" aria-label="Verktyg"><a class="wordmark" id="hlink" href="#start" aria-label="Växtlista – startsida">Växtlista</a><a id="slink" href="#vaxtsok">Växtsök</a><a id="plink" href="#vaxtval">Växtval</a><a id="rlink" href="#artrapport">Artrapport</a></nav>
+  <main id="homePage">
+    <div class="home-intro">
+      <header><h1 data-home="rubrik"></h1><p data-home="ingress"></p></header>
+      <img src="landning.png" width="1536" height="1024" alt="">
+    </div>
+    <div class="home-tools">
+      <section><h2><a href="#vaxtsok"><span data-home="sokRubrik"></span> <span aria-hidden="true">→</span></a></h2><p data-home="sokText"></p></section>
+      <section><h2><a href="#vaxtval"><span data-home="valRubrik"></span> <span aria-hidden="true">→</span></a></h2><p data-home="valText"></p></section>
+      <section><h2><a href="#artrapport"><span data-home="rapportRubrik"></span> <span aria-hidden="true">→</span></a></h2><p data-home="rapportText"></p></section>
+    </div>
+  </main>
+  <script src="landning-text.js"></script>
+  <script>
+    for (const node of document.querySelectorAll("[data-home]")) {
+      node.textContent = landningText[node.dataset.home];
+    }
+    document.querySelector("#homePage img").alt = landningText.bildtext;
+  </script>
+  <main id="searchPage" hidden><h1>Växtsök</h1>
 
   <details><summary>Om Växtsök och datakällorna</summary><p>
     Sök svenska kärlväxter och få ekologisk information om deras härdighet, ljus- och fuktbehov,

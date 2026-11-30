@@ -1589,3 +1589,18 @@ body .risk-code {
   outline-offset: 3px;
 }
 #planner .selection-card:hover { position: relative; z-index: 2; }
+
+#homePage { width: 92%; max-width: 1440px; margin: clamp(1.5rem, 4vw, 4rem) auto; }
+.home-intro { display: grid; grid-template-columns: 1fr 1.15fr; align-items: center; gap: clamp(1.5rem, 5vw, 5rem); }
+.home-intro h1 { margin: 0; font: 820 clamp(3rem, 5.8vw, 6.5rem)/.98 var(--display); letter-spacing: -.05em; color: var(--ink); }
+.home-intro p { max-width: 38em; margin: 1.1rem 0 0; font: 450 clamp(1.12rem, 1.55vw, 1.55rem)/1.5 var(--display); }
+.home-intro img { display: block; width: 100%; height: auto; border-block: 1px solid var(--ink); }
+.home-tools { margin-top: clamp(1.6rem, 3vw, 3rem); padding-top: 1.2rem; border-top: 4px double var(--ink); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.3rem, 3vw, 3rem); }
+.home-tools section { padding: 0; }
+.home-tools h2 { margin: 0; font: 750 1.85rem/1.2 var(--display); }
+.home-tools h2 a { color: var(--jade); text-decoration-thickness: 1px; text-underline-offset: .16em; }
+.home-tools p { margin: .7rem 0 0; line-height: 1.55; }
+@media (max-width: 700px) {
+  .home-intro, .home-tools { grid-template-columns: 1fr; }
+  .home-tools section + section { padding-top: 1rem; border-top: 1px solid var(--line); }
+}

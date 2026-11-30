@@ -22,13 +22,16 @@ function save(){try{localStorage.setItem(key,JSON.stringify({rows,site}));note("
 function route(){
   const planning=location.hash==="#vaxtval";
   const reporting=location.hash==="#artrapport";
-  el("planner").hidden=!planning; el("searchPage").hidden=planning || reporting;
+  const searching=location.hash==="#vaxtsok";
+  const home=!planning && !reporting && !searching;
+  el("homePage").hidden=!home;
+  el("planner").hidden=!planning; el("searchPage").hidden=!searching;
   el("reportPage").hidden=!reporting;
-  for(const [id,active] of [["plink",planning],["slink",!planning && !reporting],["rlink",reporting]]) {
+  for(const [id,active] of [["hlink",home],["plink",planning],["slink",searching],["rlink",reporting]]) {
     if(active) el(id).setAttribute("aria-current","page"); else el(id).removeAttribute("aria-current");
   }
   if(reporting) globalThis.ArtReport?.open();
-  if(!planning && !reporting && typeof map!=="undefined" && map) requestAnimationFrame(()=>map.invalidateSize());
+  if(searching && typeof map!=="undefined" && map) requestAnimationFrame(()=>map.invalidateSize());
 }
 window.addEventListener("hashchange",route);
 window.addEventListener("DOMContentLoaded",route);
