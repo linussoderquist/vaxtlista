@@ -26,6 +26,7 @@ button:hover { background: #184636; }
 a { color: var(--jade); }
 
 .masthead {
+  flex-wrap: wrap;
   padding: .8rem max(4vw, calc((100% - 1440px)/2));
   align-items: center;
   gap: clamp(.6rem, 3vw, 3rem);
@@ -48,7 +49,16 @@ a { color: var(--jade); }
   margin-right: auto;
 }
 
-#planner, #searchPage {
+#reportMap { height: clamp(19rem, 48vh, 34rem); border: 1px solid var(--ink); }
+#reportForm { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; margin-block: 1rem; }
+#reportForm label { display: grid; gap: .25rem; }
+#reportForm input { width: 8rem; }
+#reportPage h1, #reportPage h2, #reportResults strong { font-family: var(--display); }
+#reportResults ol { padding-left: 1.8rem; }
+#reportResults li { padding: .65rem 0; border-top: 1px solid var(--line); }
+#reportResults li small { display: block; margin: .35rem 0; }
+#reportPage details { margin: 1.2rem 0; }
+#planner, #searchPage, #reportPage {
   max-width: 1440px;
   width: 92%;
   margin: clamp(1.5rem,4vw,4rem) auto;

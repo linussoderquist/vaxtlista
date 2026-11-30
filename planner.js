@@ -21,11 +21,14 @@ function note(message){el("feedback").textContent=message;}
 function save(){try{localStorage.setItem(key,JSON.stringify({rows,site}));note("Sparat i den här webbläsaren.");}catch{note("Kunde inte spara lokalt. Exportera din lista.");} render();}
 function route(){
   const planning=location.hash==="#vaxtval";
-  el("planner").hidden=!planning; el("searchPage").hidden=planning;
-  for(const [id,active] of [["plink",planning],["slink",!planning]]) {
+  const reporting=location.hash==="#artrapport";
+  el("planner").hidden=!planning; el("searchPage").hidden=planning || reporting;
+  el("reportPage").hidden=!reporting;
+  for(const [id,active] of [["plink",planning],["slink",!planning && !reporting],["rlink",reporting]]) {
     if(active) el(id).setAttribute("aria-current","page"); else el(id).removeAttribute("aria-current");
   }
-  if(!planning && typeof map!=="undefined" && map) requestAnimationFrame(()=>map.invalidateSize());
+  if(reporting) globalThis.ArtReport?.open();
+  if(!planning && !reporting && typeof map!=="undefined" && map) requestAnimationFrame(()=>map.invalidateSize());
 }
 window.addEventListener("hashchange",route);
 window.addEventListener("DOMContentLoaded",route);
