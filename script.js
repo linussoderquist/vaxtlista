@@ -2,6 +2,7 @@
 
 let plantData = [];
 let riskData = [];
+let riskDetails = null;
 let euInvasiveData = [];
 let euListAvailable = false;
 let nationalInvasiveData = null;
@@ -702,6 +703,28 @@ function getParasitismLabel(value) {
   return map[value?.toString()] || "<em>okänt</em>";
 }
 
+function renderRiskDetails(id) {
+  const entry = riskDetails?.taxa?.[id];
+  const escape = PlantDataView.escapeHtml;
+  const source = `<a href="https://artfakta.se/risklistor/2024/taxa/${encodeURIComponent(id)}" target="_blank" rel="noopener">Risklista 2024 · SLU Artdatabanken</a>`;
+  if (!entry) return `<p>Kompletterande riskuppgifter saknas i utdraget. ${source}</p>`;
+  const paragraph = (label, value) => value ? `<p><strong>${label}:</strong> ${escape(value)}</p>` : "";
+  const routes = entry.routes.map(group =>
+    `<div><strong>${escape(group.label)}</strong>${group.note ? '<p>'+escape(group.note)+'</p>' : ''}
+    ${group.items.length ? '<ul>'+group.items.map(item => '<li>'+escape(item)+'</li>').join('')+'</ul>' : ''}</div>`).join('');
+  const occurrence = [
+    paragraph("Första observation i svensk natur", entry.first),
+    paragraph("Känd förekomst vid bedömningen", entry.regions),
+    paragraph("Känd förekomstareal", entry.knownArea),
+    paragraph("Naturtyper vid bedömningen 2024", entry.currentHabitats),
+    paragraph("Potentiella naturtyper om 50 år", entry.futureHabitats),
+    entry.description && '<p>'+escape(entry.description)+'</p>'
+  ].filter(Boolean).join('');
+  return `<h4>Spridningsvägar</h4>${routes || '<p>Uppgift saknas i bedömningen.</p>'}
+    <h4>Förekomst i naturen</h4>${occurrence || '<p>Uppgift saknas i bedömningen.</p>'}
+    <p class="source-note">${source}</p>`;
+}
+
 function formatPlantInfo(match, isEUListad = false) {
   if (match.nursery) return NurseryPlants.describe(match) + '<button onclick="addSearchSelection()">Lägg till i Växtval</button>';
   const dyntaxa = match["Dyntaxa ID number"];
@@ -747,6 +770,7 @@ function formatPlantInfo(match, isEUListad = false) {
     ${riskRow?.["Ursprunglig utbredning"] ? `<p><strong>Ursprunglig utbredning:</strong> ${escape(riskRow["Ursprunglig utbredning"])}</p>` : ""}
     ${riskRow?.["Invasionspotential"] ? `<p><strong>Invasionspotential:</strong> ${escape(riskRow["Invasionspotential"])}</p>` : ""}
     ${riskRow?.["Ekologisk effekt"] ? `<p><strong>Ekologisk effekt:</strong> ${escape(riskRow["Ekologisk effekt"])}</p>` : ""}
+    ${riskRow ? renderRiskDetails(dyntaxa) : ""}
     ${traitHtml}
     <h4>Miljöindikatorer</h4>${sourceNote}
     <p><strong>Biodiversitetsrelevans:</strong> ${getBiodiversityRelevanceLabel(match["Biodiversity relevance"])}</p>
@@ -791,7 +815,8 @@ async function initializeData() {
     loadCsv("vaxtdata.csv"), loadCsv("Riskklassning2024_Uttag.csv"),
     loadCsv("eu_invasiva_vaxtarter.csv"), loadCsv("resource_relevant.csv"),
     loadJson("data/redlist-2025.json"), loadJson("data/nordictraits-v1.json"),
-    loadJson("data/national-invasive-2026.json"), loadCsv("karaktarer.csv")
+    loadJson("data/national-invasive-2026.json"), loadCsv("karaktarer.csv"),
+    loadJson("data/riskdetaljer-2024.json")
   ]);
   const values = results.map(result => result.status === "fulfilled" ? result.value : null);
   [plantData, riskData, euInvasiveData, insectData] = values.slice(0, 4).map(value => value || []);
@@ -799,6 +824,7 @@ async function initializeData() {
   euListAvailable = Boolean(values[2]);
   [redlistData, nordicTraits, nationalInvasiveData] = values.slice(4);
   habitData = values[7] || [];
+  riskDetails = values[8];
   results.filter(result => result.status === "rejected").forEach(result => console.error("Kunde inte ladda artuppgifter:", result.reason));
   if (!plantData.length) {
     resultDiv.textContent = "Artlistan kunde inte laddas. Försök ladda om sidan.";

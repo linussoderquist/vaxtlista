@@ -143,7 +143,7 @@ async function bootSite(failedUrl) {
     document: {getElementById: element},
     L: {map: () => map, tileLayer: () => ({addTo() {}})},
     Papa: {parse(url, options) {Promise.resolve().then(() => url === failedUrl ? options.error(new Error("Simulated download failure")) : options.complete({data: csvFixtures[url]}));}},
-    fetch: async url => ({ok: url !== failedUrl, status: url === failedUrl ? 503 : 200, json: async () => url.includes("gbif.org") ? {results: [], endOfRecords: true} : ({"data/redlist-2025.json": redlist, "data/nordictraits-v1.json": nordic, "data/national-invasive-2026.json": national})[url]}),
+    fetch: async url => ({ok: url !== failedUrl, status: url === failedUrl ? 503 : 200, json: async () => url.includes("gbif.org") ? {results: [], endOfRecords: true} : url === "data/riskdetaljer-2024.json" ? read("riskdetaljer-2024.json") : ({"data/redlist-2025.json": redlist, "data/nordictraits-v1.json": nordic, "data/national-invasive-2026.json": national})[url]}),
     console: {error() {}},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../script.js"), "utf8"), context);
@@ -186,6 +186,19 @@ test("a failed main plant list reports an error without enabling search", async 
   assert.equal(vm.runInContext("allDataLoaded", context), false);
   assert.equal(element("searchInput").disabled, true);
   assert.match(element("result").textContent, /Artlistan kunde inte laddas/);
+});
+
+test("advanced rose profile shows pathways and occurrence from its own assessment", async () => {
+  const {context} = await bootSite();
+  const rose = {"Scientific name":"Rosa rugosa Thunb.", "Dyntaxa ID number":"223120", "Svenskt namn":"vresros"};
+  vm.runInContext('riskData = [{TaxonId:"223120", "Ekologisk effekt":"Effekttext"}]', context);
+  assert.doesNotMatch(context.formatPlantInfo(rose), /<h4>Spridningsvägar/);
+  vm.runInContext("advancedMode = true", context);
+  const html = context.formatPlantInfo(rose);
+  assert.match(html, /Effekttext[\s\S]*<h4>Spridningsvägar<\/h4>[\s\S]*Introduktion till svensk natur[\s\S]*Förekomst i naturen/);
+  assert.match(html, /Första observation i svensk natur:<\/strong> 1918/);
+  assert.match(html, /risklistor\/2024\/taxa\/223120/);
+  assert.doesNotMatch(context.formatPlantInfo({...rose,"Dyntaxa ID number":"0000"}), /<h4>Spridningsvägar/);
 });
 
 test("simplified overview retains identity, red list, immigration, risk and EU listing before all meters", async () => {
