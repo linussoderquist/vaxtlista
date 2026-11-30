@@ -6,7 +6,7 @@ window.landningText = {
   sokRubrik: `Växtsök`,
   sokText: `Slå upp information om växtarter. Se hur hög den blir, hur den pollineras och sprids, när den blommar och vilka krav den har på ljus och markfukt. I den avancerade vyn kan du fördjupa dig i artens ekologi och läsa mer om den ekologiska effekten hos invasiva arter för att förstå varför och när de ska undvikas.`,
   valRubrik: `Växtval`,
-  valText: `Bygg en eller poängsätt en växtlista utifrån växternas påverkan på den lokala biologiska mångfalden.`,
+  valText: `Bygg eller poängsätt en växtlista utifrån växternas påverkan på den lokala biologiska mångfalden.`,
   rapportRubrik: `Artrapport`,
   rapportText: `Få förslag på lämpliga inhemska arter att plantera ut på en specifik plats baserat på deras förekomst, biodiversitetsrelevans och konnektivitet.`
 };
