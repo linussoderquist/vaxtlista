@@ -39,7 +39,7 @@
       <div class="metric-heading"><span class="metric-icon">${icon}</span><h5>${escape(title)}</h5>${imputed && known ? '<span class="imputed" title="Saknat värde skattat med NordicTraits modell">Imputerat</span>' : ""}</div>
       <p class="metric-value">${escape(known ? headline : missing)}</p>
       ${meter}
-      <p class="metric-description">${known ? detailHtml : "Det finns inget känt värde att placera på skalan."}</p>
+      ${known && detailHtml ? `<p class="metric-description">${detailHtml}</p>` : ""}
       <div class="metric-footer"><span>${escape(source)}</span><span>${known ? `Klass ${value} av ${max}${min === 0 ? " (0–2)" : ""}` : "Ingen klassning"}</span></div>
     </article>`;
   }
@@ -49,8 +49,6 @@
     const values = record?.values || {};
     const imputed = new Set(record?.imputed || []);
     const missing = dataset ? "Uppgift saknas" : "Kunde inte laddas";
-    const definition = key => dataset?.traits.find(d => d.key === key);
-    const traitDetail = key => definition(key) ? dataView.formatValue(definition(key), values[key]) : "";
     const biodiversity = ordinal(plant["Biodiversity relevance"], 1, 8);
     const nectar = ordinal(values.nectar_production ?? plant["Nectar production"], 1, 7);
     const longevity = ordinal(values.longevity, 1, 4);
@@ -62,12 +60,12 @@
     const heatValues = ["", "Högalpint / arktiskt", "Mellanalpint", "Lågalpint", "Trädgränsen", "Subalpint", "Odlingszon 8", "Odlingszon 7", "Odlingszon 6", "Odlingszon 5", "Odlingszon 4", "Odlingszon 3", "Odlingszon 2", "Odlingszon 1", "Högre värmekrav"];
     const cards = [
       {key: "biodiversity", title: "Biodiversitetsrelevans", value: biodiversity, max: 8, headline: biodiversityValues[biodiversity], detailHtml: "Antal associerade arter enligt källans klassning.", low: "Färre än 6 arter", high: "Fler än 400 arter", source: "Tyler et al."},
-      {key: "nectar", title: "Nektarproduktion", value: nectar, max: 7, headline: ["", "Ingen", "Obetydlig", "Liten", "Måttlig", "Ganska stor", "Stor", "Mycket stor"][nectar], detailHtml: traitDetail("nectar_production"), low: "Ingen", high: "Mycket stor", source: "NordicTraits", imputed: imputed.has("nectar_production"), missing},
-      {key: "longevity", title: "Livslängd", value: longevity, max: 4, headline: ["", "Ettårig", "Dör efter blomning", "Kortlivad perenn", "Långlivad perenn"][longevity], detailHtml: values.longevity === 0 ? "Källans klass 0 saknar förklaring." : traitDetail("longevity"), low: "Ettårig", high: "Långlivad perenn", source: "NordicTraits", imputed: imputed.has("longevity"), missing: values.longevity === 0 ? "Odefinierad klass (0)" : missing},
-      {key: "pollination", title: "Pollination", value: pollination, min: 0, max: 2, headline: ["Oberoende", "Delvis beroende", "Helt beroende"][pollination], detailHtml: traitDetail("pollinator_type"), low: "Oberoende", high: "Helt beroende", source: "NordicTraits", imputed: imputed.has("pollinator_type"), missing},
-      {key: "heat", title: "Värmekrav", value: heat, max: 14, headline: heatValues[heat], detailHtml: descriptions.heat || escape(heatValues[heat]), low: "Lågt värmekrav", high: "Högt värmekrav", source: "Tyler et al."},
-      {key: "light", title: "Ljusbehov", value: light, max: 7, headline: ["", "Djup skugga", "Skugga", "Halvskugga–skugga", "Halvskugga", "Sol–halvskugga", "Sol", "Full sol"][light], detailHtml: descriptions.light || "Ljusförhållanden som arten föredrar.", low: "Djup skugga", high: "Full sol", source: "Tyler et al."},
-      {key: "moisture", title: "Fuktighetskrav", value: moisture, max: 12, headline: ["", "Mycket torrt", "Torrt", "Torrt–friskt", "Friskt", "Friskt–fuktigt", "Fuktigt", "Fuktigt–blött", "Blött", "Blött / översvämmat", "Tillfälligt översvämmat", "Grunt vatten", "Djupt vatten"][moisture], detailHtml: descriptions.moisture || "Markfuktighet eller vattenmiljö som arten föredrar.", low: "Mycket torrt", high: "Djupt vatten", source: "Tyler et al."}
+      {key: "nectar", title: "Nektarproduktion", value: nectar, max: 7, headline: ["", "Ingen", "Obetydlig", "Liten", "Måttlig", "Ganska stor", "Stor", "Mycket stor"][nectar], low: "Ingen", high: "Mycket stor", source: "NordicTraits", imputed: imputed.has("nectar_production"), missing},
+      {key: "longevity", title: "Livslängd", value: longevity, max: 4, headline: ["", "Ettårig", "Dör efter blomning", "Kortlivad perenn", "Långlivad perenn"][longevity], low: "Ettårig", high: "Långlivad perenn", source: "NordicTraits", imputed: imputed.has("longevity"), missing: values.longevity === 0 ? "Odefinierad klass (0)" : missing},
+      {key: "pollination", title: "Pollination", value: pollination, min: 0, max: 2, headline: ["Oberoende", "Delvis beroende", "Helt beroende"][pollination], low: "Oberoende", high: "Helt beroende", source: "NordicTraits", imputed: imputed.has("pollinator_type"), missing},
+      {key: "heat", title: "Värmekrav", value: heat, max: 14, headline: heatValues[heat], detailHtml: heat === 5 ? "Endast i gynnsamt mikroklimat." : heat === 14 ? descriptions.heat : "", low: "Lågt värmekrav", high: "Högt värmekrav", source: "Tyler et al."},
+      {key: "light", title: "Ljusbehov", value: light, max: 7, headline: ["", "Djup skugga", "Skugga", "Halvskugga–skugga", "Halvskugga", "Sol–halvskugga", "Sol", "Full sol"][light], detailHtml: [2, 3, 6].includes(light) ? descriptions.light : "", low: "Djup skugga", high: "Full sol", source: "Tyler et al."},
+      {key: "moisture", title: "Fuktighetskrav", value: moisture, max: 12, headline: ["", "Mycket torrt", "Torrt", "Torrt–friskt", "Friskt", "Friskt–fuktigt", "Fuktigt", "Fuktigt–blött", "Blött", "Blött / översvämmat", "Tillfälligt översvämmat", "Grunt vatten", "Djupt vatten"][moisture], detailHtml: [9, 11, 12].includes(moisture) ? descriptions.moisture : "", low: "Mycket torrt", high: "Djupt vatten", source: "Tyler et al."}
     ];
     return `<section class="simple-dashboard" aria-label="Förenklad översikt över växtens egenskaper">
       <div class="simple-section-heading"><h4>Egenskaper i korthet</h4><span>7 egenskaper</span></div>
