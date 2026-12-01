@@ -57,7 +57,21 @@
     return [...groups.values()].filter(Boolean).sort((a,b)=>b.score.total-a.score.total || a.nearest-b.nearest ||
       a.plant["Scientific name"].localeCompare(b.plant["Scientific name"],"sv"));
   }
-  if (typeof module !== "undefined") {module.exports={recommend,occurrences,distance}; return;}
+  // Upper distance in metres for each NordicTraits dispersal distance class.
+  const dispersalMeters = [null, 1, 5, 15, 150, 500, 1500, 5000];
+  function connectivity(locations, center, distanceClass) {
+    const threshold = dispersalMeters[distanceClass];
+    if (!threshold) return null;
+    const linked = locations.filter(point => distance(...center, ...point) <= threshold);
+    let before = 0;
+    for (let i = 0; i < locations.length; i++) {
+      for (let j = 0; j < i; j++) {
+        if (distance(...locations[i], ...locations[j]) <= threshold) before++;
+      }
+    }
+    return {threshold, before, linked, gain: linked.length, after: before + linked.length};
+  }
+  if (typeof module !== "undefined") {module.exports={recommend,occurrences,distance,connectivity}; return;}
   const get = id => document.getElementById(id);
   const form = get("reportForm"), status = get("reportStatus"), results = get("reportResults");
   const latitude = get("reportLat"), longitude = get("reportLon"), range = get("reportRadius");
@@ -116,22 +130,51 @@
       status.textContent=(data.partial?"Delrapport – gränsen för hämtningen nåddes. Minska radien för bättre täckning. ":"")+
         data.points.size+" växtfynd inom radien. "+suggestions.length+" planteringsförslag.";
       if (!suggestions.length) return;
-      results.innerHTML="<h2>Planteringsförslag</h2><ol>"+suggestions.map(({plant,score,locations,nearest},i)=>
-        '<li><strong>'+esc(plant["Svenskt namn"] || plant["Scientific name"])+'</strong> · '+score.total+' poäng'+(score.partial?' (delunderlag)':'')+
-        '<small><i>'+esc(plant["Scientific name"])+'</i> · '+locations.length+' fynd · närmaste fynd '+Math.round(nearest)+' m</small>'+
-        (siteMap?'<button type="button" data-show="'+i+'">Visa fynd</button> ':'')+'<button type="button" data-add="'+i+'">Lägg till i Växtval</button></li>').join("")+"</ol>";
-      syncButtons();
+      for (const group of suggestions) {
+        const record = PlantDataView.getSpecies(traits, group.plant["Dyntaxa ID number"], group.plant["Scientific name"]);
+        group.network = connectivity(group.locations, [lat, lon], record?.values.dispersal_distance_class);
+      }
+      results.innerHTML = '<h2>Planteringsförslag</h2><label>Sortera efter <select data-order><option value="score">Planteringspoäng</option><option value="links">Flest nya länkar</option></select></label> <label><input type="checkbox" data-positive> Visa endast arter som får nya länkar</label>' +
+        '<p>Varje hämtat fynd inom sökradien är en nod. Två noder länkas om avståndet är högst den övre gränsen för artens spridningsklass i NordicTraits.</p><div data-list></div>';
+      renderList();
+
     } catch (error) {
       if(controller===request) status.textContent=request.signal.aborted?"Sökningen tog för lång tid. Prova en mindre radie.":"Kunde inte hämta fynd. "+error.message;
     } finally {clearTimeout(timer);}
+  });
+  function renderList() {
+    const list = results.querySelector("[data-list]");
+    const positive = results.querySelector("[data-positive]").checked;
+    const indices = suggestions.map((_, i) => i).filter(i => !positive || suggestions[i].network?.gain > 0);
+    if (results.querySelector("[data-order]").value === "links") {
+      indices.sort((a,b) => (suggestions[b].network?.gain ?? -1) - (suggestions[a].network?.gain ?? -1));
+    }
+    if (!indices.length) {
+      list.textContent = "Inga arter i rapporten får nya länkar.";
+      return;
+    }
+      list.innerHTML="<ol>"+indices.map(i=>{
+        const {plant,score,locations,nearest,network}=suggestions[i];
+        return '<li><strong>'+esc(plant["Svenskt namn"] || plant["Scientific name"])+'</strong> · '+score.total+' poäng'+(score.partial?' (delunderlag)':'')+
+        '<small><i>'+esc(plant["Scientific name"])+'</i> · '+locations.length+' fynd · närmaste fynd '+Math.round(nearest)+' m</small>'+
+        (network ? '<small>Länkar före och efter plantering: '+network.before+' → '+network.after+' (+'+network.gain+') · spridningsavstånd '+network.threshold+' m</small>' : '<small>Spridningsavstånd saknas</small>')+
+        (siteMap?'<button type="button" data-show="'+i+'">Visa fynd</button> ':'')+'<button type="button" data-add="'+i+'">Lägg till i Växtval</button></li>';}).join("")+"</ol>";
+    syncButtons();
+  }
+  results.addEventListener("change", () => {
+    sightings?.clearLayers();
+    renderList();
   });
   results.addEventListener("click",event=>{
     const button=event.target.closest("button");
     if (!button)return;
     if (button.dataset.show!==undefined) {
       const group=suggestions[Number(button.dataset.show)]; sightings.clearLayers();
+      for (const point of group.network?.linked || []) {
+        L.polyline([marker.getLatLng(), point], {color:"#275b48", weight:2}).addTo(sightings);
+      }
       for(const coords of group.locations) L.circleMarker(coords,{radius:4,color:"#a23f29"}).addTo(sightings);
-      siteMap.fitBounds(circle.getBounds()); status.textContent="Kartan visar fynd av "+group.plant["Svenskt namn"]+".";
+      siteMap.fitBounds(circle.getBounds());
     } else if (button.dataset.add!==undefined && !button.disabled) {
       rows.push({name:suggestions[Number(button.dataset.add)].plant["Scientific name"]}); save(); syncButtons();
     }
