@@ -64,18 +64,77 @@
     if (!threshold) return null;
     const linked = locations.filter(point => distance(...center, ...point) <= threshold);
     let before = 0;
-    for (let i = 0; i < locations.length; i++) {
+    const earlierNeighbors = locations.map((point, i) => {
+      const neighbors = [];
       for (let j = 0; j < i; j++) {
-        if (distance(...locations[i], ...locations[j]) <= threshold) before++;
+        if (distance(...point, ...locations[j]) <= threshold) neighbors.push(j);
       }
-    }
-    return {threshold, before, linked, gain: linked.length, after: before + linked.length};
+      before += neighbors.length;
+      // The report contains at most 3,000 observations.
+      return Uint16Array.from(neighbors);
+    });
+    return {threshold, before, linked, earlierNeighbors, gain: linked.length, after: before + linked.length};
   }
   if (typeof module !== "undefined") {module.exports={recommend,occurrences,distance,connectivity}; return;}
   const get = id => document.getElementById(id);
   const form = get("reportForm"), status = get("reportStatus"), results = get("reportResults");
   const latitude = get("reportLat"), longitude = get("reportLon"), range = get("reportRadius");
   let siteMap, marker, circle, sightings, controller, suggestions = [];
+
+  // Use one transparent map layer even when thousands of links join the findings.
+  function existingLinksLayer(locations, earlierNeighbors) {
+    const canvas = L.DomUtil.create("canvas", "leaflet-zoom-hide");
+    canvas.style.pointerEvents = "none";
+    canvas.setAttribute("aria-hidden", "true");
+    let frame;
+
+    function redraw() {
+      cancelAnimationFrame(frame);
+      const size = siteMap.getSize();
+      const scale = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(size.x * scale);
+      canvas.height = Math.round(size.y * scale);
+      canvas.style.width = size.x + "px";
+      canvas.style.height = size.y + "px";
+      L.DomUtil.setPosition(canvas, siteMap.containerPointToLayerPoint([0, 0]));
+      const ctx = canvas.getContext("2d");
+      ctx.scale(scale, scale);
+      ctx.strokeStyle = "#4d99b2";
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 2;
+      const points = locations.map(point => siteMap.latLngToContainerPoint(point));
+      let next = 0;
+      function drawBatch() {
+        const until = performance.now() + 8;
+        do {
+          const point = points[next];
+          for (const j of earlierNeighbors[next]) {
+            const neighbor = points[j];
+            if (point.equals(neighbor)) continue;
+            ctx.beginPath();
+            ctx.moveTo(point.x, point.y);
+            ctx.lineTo(neighbor.x, neighbor.y);
+            ctx.stroke();
+          }
+          next++;
+        } while (next < points.length && performance.now() < until);
+        if (next < points.length) frame = requestAnimationFrame(drawBatch);
+      }
+      drawBatch();
+    }
+
+    const layer = new L.Layer();
+    layer.onAdd = () => {
+      siteMap.getPane("overlayPane").prepend(canvas);
+      redraw();
+    };
+    layer.onRemove = () => {
+      cancelAnimationFrame(frame);
+      canvas.remove();
+    };
+    layer.getEvents = () => ({moveend: redraw, resize: redraw});
+    return layer;
+  }
   function reset() {
     controller?.abort(); controller = null;
     results.replaceChildren(); suggestions=[]; status.textContent="";
@@ -135,7 +194,7 @@
         group.network = connectivity(group.locations, [lat, lon], record?.values.dispersal_distance_class);
       }
       results.innerHTML = '<h2>Planteringsförslag</h2><label>Sortera efter <select data-order><option value="score">Planteringspoäng</option><option value="links">Flest nya länkar</option></select></label> <label><input type="checkbox" data-positive> Visa endast arter som får nya länkar</label>' +
-        '<p>Varje hämtat fynd inom sökradien är en nod. Två noder länkas om avståndet är högst den övre gränsen för artens spridningsklass i NordicTraits.</p><div data-list></div>';
+        '<p>Blå linjer knyter ihop fynd av samma art inom spridningsavståndet. Gröna linjer visar vilka fynd planteringsplatsen når. Avståndet är den övre gränsen för artens spridningsklass i NordicTraits.</p><div data-list></div>';
       renderList();
 
     } catch (error) {
@@ -170,6 +229,9 @@
     if (!button)return;
     if (button.dataset.show!==undefined) {
       const group=suggestions[Number(button.dataset.show)]; sightings.clearLayers();
+      if (group.network?.before > 0) {
+        existingLinksLayer(group.locations, group.network.earlierNeighbors).addTo(sightings);
+      }
       for (const point of group.network?.linked || []) {
         L.polyline([marker.getLatLng(), point], {color:"#275b48", weight:2}).addTo(sightings);
       }
