@@ -11,7 +11,7 @@ const filters = [
 const months = "Jan Feb Mar Apr Maj Jun Jul Aug Sep Okt Nov Dec".split(" ");
 const key = "vaxtval-plan-v1";
 let euNames = new Map();
-let rows=[], site={}, catalog=[], byName=new Map(), flowering=null, floweringSources={}, traits, national, eu, risks, sheets=[], matrix=[], ready=false;
+let rows=[], site={}, catalog=[], byName=new Map(), byTaxonId=new Map(), flowering=null, floweringSources={}, traits, national, eu, risks, sheets=[], matrix=[], ready=false;
 try {
   const saved=JSON.parse(localStorage.getItem(key));
   if(Array.isArray(saved?.rows)) rows=saved.rows.filter(r=>typeof r?.name==="string");
@@ -35,8 +35,8 @@ function route(){
 }
 window.addEventListener("hashchange",route);
 window.addEventListener("DOMContentLoaded",route);
-function addSearchSelection(){const p=currentSelectedPlant;if(!p)return;rows.push({name:p["Scientific name"]});save();location.hash="vaxtval";}
-function match(name){return byName.get(norm(name)) || globalThis.NurseryPlants?.find(catalog,name);}
+function addSearchSelection(){const p=currentSelectedPlant;if(!p)return;rows.push({name:p["Scientific name"], taxonId:p["Dyntaxa ID number"]});save();location.hash="vaxtval";}
+function match(name, taxonId){return byTaxonId.get(taxonId) || byName.get(norm(name)) || globalThis.NurseryPlants?.find(catalog,name);}
 function status(p){
   if(p.nursery)return "Sortpost · se plantskolans ståndortsbeskrivning"+(site.zone?" · odlingszon saknar underlag":"");
   const issues=[],unknown=[];
@@ -110,9 +110,14 @@ function startPlanner(plants,n,t,e,r,redlist=null,habits=[]){
     for(const alias of aliases.filter(Boolean))euNames.set(norm(alias),entry);
   }
   risks=r ? new Map(r.map(x=>[x.TaxonId,x["Riskkategori, utfall enligt GEIAA metodik"]])) : null;
+  byName.clear();
+  byTaxonId = new Map(catalog.map(p => [p["Dyntaxa ID number"], p]));
+  const legacyNames = new Set();
   for(const p of catalog){
     for(const name of [p["Scientific name"],PlantDataView.scientificNameKey(p["Scientific name"]),p["Svenskt namn"],t?.taxa[p["Dyntaxa ID number"]]?.swedishName]){
       if(!name)continue;const k=norm(name);
+      if (p.catalogOnly && legacyNames.has(k)) continue;
+      if (!p.catalogOnly) legacyNames.add(k);
       byName.set(k,byName.has(k)&&byName.get(k)!==p?null:p);
     }
   }
@@ -125,7 +130,7 @@ function startPlanner(plants,n,t,e,r,redlist=null,habits=[]){
 
 function renderSelectionFacts(plant, id) {
   const info = growthInfoById.get(String(id || "").trim()) || growthInfoByParent.get(PlantDataView.parentSpeciesKey(plant?.["Scientific name"])) || {};
-  const record = PlantDataView.getSpecies(traits, id, plant?.["Scientific name"]);
+  const record = PlantDataView.getSpecies(traits, id, plant?.catalogOnly ? "" : plant?.["Scientific name"]);
   const rawHeight = info.height || record?.values.height;
   const number = Number(String(rawHeight ?? "").replace(",", "."));
   const height = Number.isFinite(number) && number > 0 ? `${number.toLocaleString("sv-SE", {maximumFractionDigits: 0})} cm` : "Uppgift saknas";
@@ -158,9 +163,9 @@ function floweringSourceHtml(id) {
 }
 function scoreEntry(row) {
   const today = new Date().toLocaleDateString("sv-SE", {timeZone:"Europe/Stockholm"});
-  const plant = match(row.name);
+  const plant = match(row.name, row.taxonId);
   const id = plant?.["Dyntaxa ID number"];
-  const record = PlantDataView.getSpecies(traits, id, plant?.["Scientific name"]);
+  const record = PlantDataView.getSpecies(traits, id, plant?.catalogOnly ? "" : plant?.["Scientific name"]);
   const euRecord = eu?.get(id) || euNames.get(norm(row.name));
   const nationalRecord = national?.taxa[id];
   const catalogVector = plant?.["Seed disperser"]?.trim();
@@ -266,6 +271,9 @@ function renderListSummary() {
 function renderCardScore(row) {
   if(!globalThis.PlantListScore)return '';
   const score=PlantListScore.calculate([scoreEntry(row)]), item=score.items[0];
+  if ([item.nectar, item.associated, item.fruitFood, item.redlist].every(value => value === null) && !item.penalty) {
+    return '<div class="card-score"><span>Poäng</span><strong>Underlag saknas</strong></div>';
+  }
   const value=score.total.toLocaleString('sv-SE',{maximumFractionDigits:2});
   const breakdown = [
     ['Nektarproduktion', item.nectar],
@@ -287,13 +295,13 @@ function render(){
   if (globalThis.PlantListScore) renderListSummary();
   const unique=new Map();
   el("entries").innerHTML=rows.map((row,i)=>{
-    const p=match(row.name), id=p?.["Dyntaxa ID number"];
+    const p=match(row.name, row.taxonId), id=p?.["Dyntaxa ID number"];
     if(p)unique.set(id,p);
     const euRecord = eu?.get(id) || euNames.get(norm(row.name));
     const euInfo = euRecord ? InvasivePlantView.renderEUStatus(euRecord) : "";
     const siteStatus=p?status(p):"Namn behöver granskas";
     const attention=!p || siteStatus.startsWith("Avviker");
-    const nectar=PlantDataView.getSpecies(traits,id,p?.["Scientific name"]);
+    const nectar=PlantDataView.getSpecies(traits,id,p?.catalogOnly ? "" : p?.["Scientific name"]);
     const nectarClass=Number(nectar?.values.nectar_production ?? p?.["Nectar production"]);
     const nectarKnown=Number.isInteger(nectarClass)&&nectarClass>=1&&nectarClass<=7;
     const biodiversity=Number(p?.["Biodiversity relevance"]);
@@ -331,7 +339,7 @@ function render(){
     const a=document.createElement("a");a.href=url;a.download="vaxtval.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
   };
   const counted=[...unique].filter(([id])=>flowering?.[id]);
-  el("calendar").innerHTML='<p>'+counted.length+' av '+unique.size+' matchade taxa har ett dokumenterat blomningsintervall. '+(rows.filter(r=>!match(r.name)).length)+' omatchade rader.</p><div class="months">'+months.map((m,i)=>{
+  el("calendar").innerHTML='<p>'+counted.length+' av '+unique.size+' matchade taxa har ett dokumenterat blomningsintervall. '+(rows.filter(r=>!match(r.name, r.taxonId)).length)+' omatchade rader.</p><div class="months">'+months.map((m,i)=>{
     const blooming=counted.filter(([id])=>flowering[id][0]<=i+1&&flowering[id][1]>=i+1);
     return '<div class="'+(blooming.length?'bloom':'')+'" title="'+esc(blooming.map(([,p])=>p["Svenskt namn"]).join(", "))+'">'+m+'<strong>'+blooming.length+'</strong></div>';
   }).join("")+'</div><small>Antal olika taxa med belagd blomning per månad. Noll anger en lucka i underlaget för listan.</small>'+ (counted.length?'<details><summary>Visa arter och nektarklass</summary>'+counted.map(([id,p])=>{const record=PlantDataView.getSpecies(traits,id,p["Scientific name"]);return '<p>'+esc(p["Svenskt namn"])+' · '+months[flowering[id][0]-1]+'–'+months[flowering[id][1]-1]+' · '+(p.nursery?'Plantskolans sortuppgift':floweringSources[id] ? esc(floweringSources[id].label) : 'Artuppgift')+' · nektarklass '+esc(record?.values.nectar_production??p["Nectar production"]??"saknas")+(record?.imputed?.includes("nectar_production")?" (modellskattad)":"")+'</p>';}).join("")+'</details>':'');
@@ -344,7 +352,7 @@ el("candidates").onclick=e=>{if(e.target.dataset.name){rows.push({name:e.target.
 el("entries").onclick=e=>{
   const {remove,open}=e.target.dataset;
   if(remove!==undefined){rows.splice(Number(remove),1);save();}
-  if(open!==undefined){location.hash="vaxtsok";searchPlantByScientific(match(rows[open].name)["Scientific name"]);}
+  if(open!==undefined){location.hash="vaxtsok";showSearchPlant(match(rows[open].name, rows[open].taxonId));}
 };
 function parseText(text){
   const parsed=Papa.parse(text.replace(/^\uFEFF/,""),{skipEmptyLines:"greedy",delimitersToGuess:["\t",";",","]});
@@ -364,7 +372,7 @@ function prepare(data){
   el("mapping").innerHTML=(sheets.length>1?'<label>Arbetsblad<select id="sheet">'+sheets.map((s,i)=>'<option value="'+i+'" '+(data===s.data?'selected':'')+'>'+esc(s.sheet)+'</option>').join("")+'</select></label>':'')+select("nameCol","Växtnamn",scientific>=0?scientific:Math.max(0,header.findIndex(v=>names.test(norm(v)))),false)+select("cultivarCol","Sortnamn",header.findIndex(v=>/^(sort|sortnamn|cultivar)$/.test(norm(v))),true)+select("qtyCol","Mängd",header.findIndex(v=>/^(antal|mängd|qty|quantity)$/.test(norm(v))),true)+select("plotCol","Planteringsyta",header.findIndex(v=>/^(delyta|rabatt|yta|planteringsyta)$/.test(norm(v))),true)+'<label>Första datarad<input id="firstRow" type="number" min="1" max="'+matrix.length+'" value="'+(head<0?1:head+2)+'"></label><p id="sample"></p><button id="importRows">Lägg till rader</button>';
   if(el("sheet"))el("sheet").onchange=e=>prepare(sheets[e.target.value].data);
   function pending(){return matrix.slice(Number(el("firstRow").value)-1).map(r=>({name:[r[el("nameCol").value],r[el("cultivarCol").value]].filter(v=>v!=null&&String(v).trim()).join(" ").trim(),quantity:String(r[el("qtyCol").value]??""),plot:String(r[el("plotCol").value]??"")})).filter(r=>r.name);}
-  function preview(){const list=pending();el("sample").textContent=list.length+' rader, '+list.filter(r=>match(r.name)).length+' matchade. '+list.slice(0,3).map(r=>r.name).join(' · ');}
+  function preview(){const list=pending();el("sample").textContent=list.length+' rader, '+list.filter(r=>match(r.name, r.taxonId)).length+' matchade. '+list.slice(0,3).map(r=>r.name).join(' · ');}
   for(const id of ["nameCol","cultivarCol","qtyCol","plotCol","firstRow"])el(id).oninput=preview;
   preview();el("importRows").onclick=()=>{if(!ready||!el("firstRow").reportValidity())return;rows=rows.concat(pending());el("mapping").innerHTML="";el("file").value="";el("paste").value="";save();el("importBox").open=false;};
 }

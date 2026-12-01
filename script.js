@@ -128,85 +128,110 @@ async function identifyPlant() {
 
 const inputScientific = document.getElementById("searchScientific");
 
-function setupAutocompleteScientific() {
-  inputScientific.addEventListener("input", () => {
-    const val = inputScientific.value.toLowerCase();
-    suggestions.innerHTML = "";
-    if (val.length < 2) return;
-
-    const matches = plantData
-      .filter(p => p["Scientific name"]?.toLowerCase().includes(val))
-      .map(p => p["Scientific name"]);
-
-    const uniqueMatches = [...new Set(matches)].slice(0, 10);
-
-    uniqueMatches.forEach(name => {
-      const div = document.createElement("div");
-      div.textContent = name;
-      div.onclick = () => {
-        inputScientific.value = name;
-        suggestions.innerHTML = "";
-        searchPlantByScientific(name);
-      };
-      suggestions.appendChild(div);
+const searchNames = new WeakMap();
+function plantNames(plant, scientific) {
+  if (!searchNames.has(plant)) {
+    const meta = plant.dyntaxa || {};
+    const primary = plant["Scientific name"];
+    const national = InvasivePlantView.nationalRecord(nationalInvasiveData, plant["Dyntaxa ID number"]);
+    const normalized = names => [...new Set(names.filter(Boolean).map(s => s.toLowerCase().trim()))];
+    searchNames.set(plant, {
+      scientific: normalized([meta.name, primary, PlantDataView.scientificNameKey(primary), ...(meta.synonyms || [])]),
+      swedish: normalized([meta.sv, plant["Svenskt namn"], national?.swedishName, ...(meta.svAliases || [])])
     });
-  });
+  }
+  return searchNames.get(plant)[scientific ? "scientific" : "swedish"];
+}
+
+function findSearchHits(query, scientific, exactOnly = false) {
+  query = query.trim().toLowerCase();
+  if (!query) return [];
+  const matches = [];
+  for (const plant of plantData) {
+    const names = plantNames(plant, scientific);
+    let rank;
+    if (names[0] === query) rank = 0;
+    else if (names.includes(query)) rank = 1;
+    else if (exactOnly) continue;
+    else if (names.some(n => n.startsWith(query))) rank = 2;
+    else if (names.some(n => n.includes(query))) rank = 3;
+    else continue;
+    matches.push({plant, rank});
+  }
+  return matches.sort((a,b) => a.rank - b.rank);
+}
+
+function showSearchPlant(plant) {
+  currentSelectedPlant = plant;
+  suggestions.innerHTML = "";
+  resultDiv.innerHTML = formatPlantInfo(plant, isEUInvasive(plant["Dyntaxa ID number"]));
+  if (!plant.nursery) drawMapFromGBIF(plant["Scientific name"]);
+}
+
+function showSuggestions(matches, scientific) {
+  suggestions.innerHTML = "";
+  for (const {plant} of matches.slice(0, 15)) {
+    const item = document.createElement("div");
+    const common = plant.dyntaxa?.sv || plant["Svenskt namn"];
+    const latin = plant.dyntaxa?.name || plant["Scientific name"];
+    item.textContent = common ? (scientific ? latin + " · " + common : common + " · " + latin) : latin;
+    item.tabIndex = 0;
+    item.setAttribute("role", "button");
+    item.onclick = () => {
+      input.value = common || "";
+      inputScientific.value = latin;
+      showSearchPlant(plant);
+    };
+    item.onkeydown = event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        item.click();
+      }
+    };
+    suggestions.appendChild(item);
+  }
+}
+
+function searchByName(query, scientific) {
+  if (!allDataLoaded) {
+    resultDiv.textContent = "Artuppgifterna laddas…";
+    return;
+  }
+  const matches = findSearchHits(query, scientific, true);
+  if (matches.length) {
+    const best = matches.filter(hit => hit.rank === matches[0].rank);
+    if (best.length === 1) return showSearchPlant(best[0].plant);
+    showSuggestions(best, scientific);
+    resultDiv.textContent = "Flera växter har detta namn. Välj art i träfflistan.";
+    return;
+  }
+  if (scientific) {
+    const cultivar = globalThis.NurseryPlants?.find(plantData, query);
+    if (cultivar) return showSearchPlant(cultivar);
+  }
+  resultDiv.innerHTML = "🚫 Växten hittades inte.";
 }
 
 function searchPlantByScientific(name) {
-  const query = decodeURIComponent(name).trim();
-  name = query.toLowerCase();
-  if (!allDataLoaded) {
-    resultDiv.innerHTML = "🔄 Datan laddas fortfarande...";
-    return;
-  }
-
-  // Bevara underarter, hybrider och aggregat när ett taxon väljs.
-  let match = plantData.find(p => p["Scientific name"]?.toLowerCase().trim() === name);
-  if (!match) match = globalThis.NurseryPlants?.find(plantData, query);
-  if (!match) {
-    const key = PlantDataView.scientificNameKey(query);
-    const matches = plantData.filter(p => PlantDataView.scientificNameKey(p["Scientific name"]) === key);
-    if (matches.length === 1) match = matches[0];
-  }
-
-  if (!match) {
-    resultDiv.innerHTML = "🚫 Växten hittades inte.";
-    return;
-  }
-
-  currentSelectedPlant = match;
-
-  const isEUListad = isEUInvasive(match["Dyntaxa ID number"]);
-  resultDiv.innerHTML = formatPlantInfo(match, isEUListad);
-  if (!match.nursery) drawMapFromGBIF(match["Scientific name"]);
+  let query = String(name);
+  try { query = decodeURIComponent(query); } catch {}
+  searchByName(query, true);
 }
 
-
-function setupAutocomplete() {
-  input.addEventListener("input", () => {
-    const val = input.value.toLowerCase();
-    suggestions.innerHTML = "";
-    if (val.length < 2) return;
-
-    const matches = plantData
-      .filter(p => p["Svenskt namn"]?.toLowerCase().includes(val) || InvasivePlantView.nationalRecord(nationalInvasiveData, p["Dyntaxa ID number"])?.swedishName.toLowerCase().includes(val))
-      .map(p => p["Svenskt namn"]);
-
-    const uniqueMatches = [...new Set(matches)].slice(0, 10);
-
-    uniqueMatches.forEach(name => {
-      const div = document.createElement("div");
-      div.textContent = name;
-      div.onclick = () => {
-        input.value = name;
-        suggestions.innerHTML = "";
-        searchPlant();
-      };
-      suggestions.appendChild(div);
-    });
+function setupPlantSearch(field, scientific) {
+  field.addEventListener("input", () => {
+    const query = field.value.trim();
+    showSuggestions(query.length >= 2 ? findSearchHits(query, scientific) : [], scientific);
+  });
+  field.addEventListener("keydown", event => {
+    if (event.key === "Enter") searchByName(field.value, scientific);
   });
 }
+
+function searchPlant() {
+  searchByName(input.value, false);
+}
+
 function getRiskklassningFromXLSX(dyntaxaId) {
   const row = riskData.find(r => r["TaxonId"]?.toString() === dyntaxaId?.toString());
   return row ? row["Riskkategori, utfall enligt GEIAA metodik"] || null : null;
@@ -308,27 +333,6 @@ function toggleMode() {
     resultDiv.innerHTML = formatPlantInfo(currentSelectedPlant, isEUListad);
     drawMapFromGBIF(currentSelectedPlant["Scientific name"]);
   }
-}
-
-function searchPlant() {
-  if (!allDataLoaded) {
-    resultDiv.innerHTML = "🔄 Datan laddas fortfarande...";
-    return;
-  }
-
-  const inputVal = input.value.toLowerCase().trim();
-  const match = plantData.find(p => p["Svenskt namn"]?.toLowerCase().trim() === inputVal || InvasivePlantView.nationalRecord(nationalInvasiveData, p["Dyntaxa ID number"])?.swedishName.toLowerCase().trim() === inputVal);
-
-  if (!match) {
-    resultDiv.innerHTML = "🚫 Växten hittades inte.";
-    return;
-  }
-
-  currentSelectedPlant = match;  // <- Lägg till detta
-
-  const isEUListad = isEUInvasive(match["Dyntaxa ID number"]);
-  resultDiv.innerHTML = formatPlantInfo(match, isEUListad);
-  if (!match.nursery) drawMapFromGBIF(match["Scientific name"]);
 }
 
 function getGrowthFormIcon(type) {
@@ -725,6 +729,42 @@ function renderRiskDetails(id) {
     <p class="source-note">${source}</p>`;
 }
 
+function extendPlantCatalog(extra) {
+  if (!extra) return;
+  const byId = new Map(plantData.map(p => [p["Dyntaxa ID number"], p]));
+  for (const [id, meta] of Object.entries(extra.taxa)) {
+    let plant = byId.get(id);
+    if (!plant) {
+      plant = {"Scientific name":meta.name, "Svenskt namn":meta.sv || "", "Family":meta.family, "Dyntaxa ID number":id, catalogOnly:true};
+      plantData.push(plant);
+    }
+    plant.dyntaxa = meta;
+    plant.artfakta = extra.artfakta?.[id];
+  }
+  if (!redlistData) redlistData = {taxa:{}};
+  for (const [id, entry] of Object.entries(extra.redlist)) {
+    redlistData.taxa[id] = {...redlistData.taxa[id], ...entry};
+  }
+  if (nordicTraits) {
+    Object.assign(nordicTraits.taxa, extra.mapping);
+    Object.assign(nordicTraits.species, extra.species);
+  }
+}
+
+function renderCatalogFacts(plant) {
+  const meta = plant.dyntaxa;
+  if (!meta) return "";
+  const escape = PlantDataView.escapeHtml;
+  const fields = [
+    ["Förekomst i Sverige", meta.occurrence], ["Invandringshistoria", meta.origin],
+    ["Landskapstyper", plant.artfakta?.Landskapstyper || meta.landscape],
+    ["Bedömning i Rödlista 2025", meta.assessment],
+    ...Object.entries(plant.artfakta || {}).filter(([label]) => label !== "Landskapstyper")
+  ];
+  return fields.filter(([, value]) => value).map(([label, value]) =>
+    '<p><strong>' + escape(label) + ':</strong> ' + escape(value) + '</p>').join("");
+}
+
 function formatPlantInfo(match, isEUListad = false) {
   if (match.nursery) return NurseryPlants.describe(match) + '<button onclick="addSearchSelection()">Lägg till i Växtval</button>';
   const dyntaxa = match["Dyntaxa ID number"];
@@ -736,13 +776,31 @@ function formatPlantInfo(match, isEUListad = false) {
   const scientific = match["Scientific name"];
   const swedish = match["Svenskt namn"];
   const [genus, species = ""] = scientific.split(" ");
-  const associatedInsects = getAssociatedInsects(genus, species);
   const redlistHtml = PlantDataView.renderRedlist(redlistData, dyntaxa);
   const traitHtml = PlantDataView.renderTraits(nordicTraits, dyntaxa, advancedMode);
   const sourceNote = `<p class="source-note">Kompletterande uppgifter från <a href="https://doi.org/10.1016/j.ecolind.2020.106923" target="_blank" rel="noopener">Tyler et al. (2021)</a>.</p>`;
+  const addButton = '<button onclick="addSearchSelection()">Lägg till i Växtval</button>';
+  const artfakta = dyntaxa ? `<p><strong>Artfakta:</strong> <a href="https://artfakta.se/taxa/${encodeURIComponent(dyntaxa)}" target="_blank" rel="noopener">Visa Artfakta</a></p>` : "";
+
+  if (match.catalogOnly) {
+    const heading = swedish ? escape(swedish) + ' <span class="scientific-name">(' + escape(scientific) + ')</span>' : '<i>' + escape(scientific) + '</i>';
+    const profile = '<h3>' + heading + '</h3>' + (match.Family ? '<p><strong>Familj:</strong> ' + escape(match.Family) + '</p>' : '') +
+      '<div class="redlist-print">' + redlistHtml + '</div>' +
+      (riskklass ? '<div><strong>Riskklass:</strong>' + InvasivePlantView.renderRiskStatus(riskklass) + '</div>' : '') +
+      (isEUListad ? InvasivePlantView.renderEUStatus(euInvasiveData.find(r => String(r["Dyntaxa ID"]) === String(dyntaxa))) : '') +
+      InvasivePlantView.renderNationalStatus(nationalInvasiveData, dyntaxa);
+    const riskFacts = advancedMode && riskRow ? ["Ursprunglig utbredning", "Invasionspotential", "Ekologisk effekt"]
+      .filter(field => riskRow[field]).map(field => '<p><strong>'+field+':</strong> '+escape(riskRow[field])+'</p>').join('') + renderRiskDetails(dyntaxa) : '';
+    const description = advancedMode ? renderCatalogFacts(match) : match.dyntaxa.occurrence ?
+      '<p><strong>Förekomst i Sverige:</strong> '+escape(match.dyntaxa.occurrence)+'</p>' : '';
+    return '<div class="simple-profile">' + profile + description + riskFacts + '</div>' +
+      (nordicTraits?.taxa[dyntaxa] ? traitHtml : '') + '<div class="simple-actions">' + artfakta + addButton + '</div>';
+  }
+
   const header = `
     ${globalThis.SpeciesArt?.render(match) || ""}
     <h3>${escape(swedish)} <span class="scientific-name">(${escape(scientific)})</span></h3>
+    ${match.dyntaxa && PlantDataView.scientificNameKey(scientific) !== PlantDataView.scientificNameKey(match.dyntaxa.name) ? '<p><strong>Namn i Dyntaxa:</strong> '+escape(match.dyntaxa.name)+'</p>' : ''}
     <p><strong>Familj:</strong> ${escape(match["Family"])}</p>
     ${renderPlantQuickFacts(match)}
     <div class="redlist-print">${redlistHtml}</div>
@@ -751,8 +809,6 @@ function formatPlantInfo(match, isEUListad = false) {
     ${isEUListad ? InvasivePlantView.renderEUStatus(euInvasiveData.find(row => row["Dyntaxa ID"] === String(dyntaxa)) || {}) : euListAvailable ? "" : "<p>EU-förteckningen kunde inte laddas.</p>"}
     ${InvasivePlantView.renderNationalStatus(nationalInvasiveData, dyntaxa)}
   `;
-  const addButton = '<button onclick="addSearchSelection()">Lägg till i Växtval</button>';
-  const artfakta = dyntaxa ? `<p><strong>Artfakta:</strong> <a href="https://artfakta.se/taxa/${encodeURIComponent(dyntaxa)}" target="_blank" rel="noopener">Visa Artfakta</a></p>` : "";
 
   if (!advancedMode) {
     return `<div class="simple-profile">${header}</div>${SimplePlantView.renderSummary(match, nordicTraits, {
@@ -762,11 +818,13 @@ function formatPlantInfo(match, isEUListad = false) {
     })}<div class="simple-actions">${artfakta}${addButton}</div>`;
   }
 
+  const associatedInsects = getAssociatedInsects(genus, species);
   const insectHtml = associatedInsects.length ? `
     <h4>Associerade fjärilar (Lepidoptera), enligt <a href="https://doi.org/10.5519/havt50xw" target="_blank" rel="noopener">Robinson et al. (2023)</a>:</h4>
     <ul>${associatedInsects.map(insect => `<li><em>${escape(insect["Insect Genus"])} ${escape(insect["Insect Species"])}</em> (${escape(insect["Insect Family"])}) – ${escape(insect["Damage"] || "ingen specifik skada angiven")}</li>`).join("")}</ul>` : "";
 
   return `${header}
+    ${renderCatalogFacts(match)}
     ${riskRow?.["Ursprunglig utbredning"] ? `<p><strong>Ursprunglig utbredning:</strong> ${escape(riskRow["Ursprunglig utbredning"])}</p>` : ""}
     ${riskRow?.["Invasionspotential"] ? `<p><strong>Invasionspotential:</strong> ${escape(riskRow["Invasionspotential"])}</p>` : ""}
     ${riskRow?.["Ekologisk effekt"] ? `<p><strong>Ekologisk effekt:</strong> ${escape(riskRow["Ekologisk effekt"])}</p>` : ""}
@@ -816,7 +874,7 @@ async function initializeData() {
     loadCsv("eu_invasiva_vaxtarter.csv"), loadCsv("resource_relevant.csv"),
     loadJson("data/redlist-2025.json"), loadJson("data/nordictraits-v1.json"),
     loadJson("data/national-invasive-2026.json"), loadCsv("karaktarer.csv"),
-    loadJson("data/riskdetaljer-2024.json")
+    loadJson("data/riskdetaljer-2024.json"), loadJson("data/dyntaxa-search.json")
   ]);
   const values = results.map(result => result.status === "fulfilled" ? result.value : null);
   [plantData, riskData, euInvasiveData, insectData] = values.slice(0, 4).map(value => value || []);
@@ -826,17 +884,18 @@ async function initializeData() {
   habitData = values[7] || [];
   riskDetails = values[8];
   results.filter(result => result.status === "rejected").forEach(result => console.error("Kunde inte ladda artuppgifter:", result.reason));
-  if (!plantData.length) {
+  if (!plantData.length && !values[9]) {
     resultDiv.textContent = "Artlistan kunde inte laddas. Försök ladda om sidan.";
     return;
   }
   if (globalThis.NurseryPlants) plantData.push(...NurseryPlants.build(plantData));
+  extendPlantCatalog(values[9]);
   allDataLoaded = true;
   globalThis.startPlanner?.(plantData, nordicTraits, nationalInvasiveData, values[2], values[1], redlistData, values[7]);
   input.disabled = false;
   inputScientific.disabled = false;
-  setupAutocomplete();
-  setupAutocompleteScientific();
+  setupPlantSearch(input, false);
+  setupPlantSearch(inputScientific, true);
   resultDiv.textContent = results.some(result => result.status === "rejected")
     ? "Vissa uppgifter kunde inte laddas. Du kan söka efter arter; ladda om sidan för att försöka igen."
     : "Välj en art för att visa dess uppgifter.";

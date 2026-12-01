@@ -1,0 +1,51 @@
+name: Uppdatera Växtsök
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 4 1 * *'
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: plant-catalog
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'openpyxl==3.1.5'
+      - name: Bygg och kontrollera sökregistret
+        env:
+          ARTFAKTA_API_KEY: ${{ secrets.ARTFAKTA_API_KEY }}
+        run: python scripts/build_search_catalog.py
+      - name: Verifiera taxonkopplingar
+        run: node --test tests/catalog-search.test.js
+      - name: Spara ändringar
+        id: save
+        run: |
+          git add data/dyntaxa-search.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Uppdatera Dyntaxas sökregister"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Publicera uppdaterad katalog med Pages från gren
+        if: steps.save.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)" = legacy ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          fi
